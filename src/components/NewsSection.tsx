@@ -9,11 +9,28 @@ import { Calendar, ArrowRight, Newspaper } from "lucide-react";
 interface NewsItem {
   id: string;
   title: string;
-  content: string;
-  date: string;
+  content?: string;
+  excerpt?: string;
+  date: string | { seconds: number; nanoseconds?: number } | null | undefined;
   mediaUrl?: string;
   mediaType?: "image" | "video";
 }
+
+const isVideoMedia = (url?: string, type?: string) => {
+  if (type === "video") return true;
+  if (type === "image") return false;
+  if (!url) return false;
+  return /\.(mp4|webm|ogg|mov|m4v)(\?.*)?$/i.test(url) || url.includes("/videos%") || url.includes("video%2F") || url.startsWith("data:video/");
+};
+
+const formatDate = (date: string | { seconds: number; nanoseconds?: number } | null | undefined) => {
+  if (!date) return "";
+  if (typeof date === "object" && typeof date.seconds === "number") {
+    return new Date(date.seconds * 1000).toLocaleDateString();
+  }
+  const parsed = new Date(date as string);
+  return isNaN(parsed.getTime()) ? "" : parsed.toLocaleDateString();
+};
 
 const NewsSection = () => {
   const [news, setNews] = useState<NewsItem[]>([]);
@@ -65,17 +82,32 @@ const NewsSection = () => {
           {news.map((item) => (
             <Card key={item.id} className="overflow-hidden border bg-card hover:shadow-lg transition-shadow">
               {item.mediaUrl && (
-                <div className="aspect-video bg-muted overflow-hidden">
-                  <img src={item.mediaUrl} alt={item.title} className="w-full h-full object-cover" />
+                <div className="aspect-video bg-muted overflow-hidden flex items-center justify-center">
+                  {isVideoMedia(item.mediaUrl, item.mediaType) ? (
+                    <video
+                      src={item.mediaUrl}
+                      className="w-full h-full object-cover"
+                      controls
+                      playsInline
+                      preload="metadata"
+                    />
+                  ) : (
+                    <img
+                      src={item.mediaUrl}
+                      alt={item.title}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
                 </div>
               )}
               <CardContent className="p-6">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground mb-3">
                   <Calendar className="w-3.5 h-3.5 text-primary" />
-                  <span>{new Date(item.date).toLocaleDateString()}</span>
+                  <span>{formatDate(item.date)}</span>
                 </div>
                 <h3 className="font-bold text-lg text-foreground mb-2 line-clamp-2">{item.title}</h3>
-                <p className="text-sm text-muted-foreground line-clamp-3 mb-4">{item.content}</p>
+                <p className="text-sm text-muted-foreground line-clamp-3 mb-4">{item.content || item.excerpt}</p>
                 <Link to="/news" className="text-xs font-semibold text-primary inline-flex items-center gap-1">
                   Read More <ArrowRight className="w-3 h-3" />
                 </Link>
