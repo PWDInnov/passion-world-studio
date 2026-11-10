@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Loader2, Mail, Phone, MapPin } from "lucide-react";
+import { Loader2, Mail, Phone, MapPin, CheckCircle2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import Header from "@/components/Header";
 import SEO from "@/components/SEO";
 import Footer from "@/components/Footer";
@@ -22,6 +23,7 @@ const Contact = () => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState('');
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [contactInfo, setContactInfo] = useState({
     email: '',
     phone: '',
@@ -67,12 +69,17 @@ const Contact = () => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prevState => ({ ...prevState, [name]: value }));
+    if (submitMessage) {
+      setSubmitMessage('');
+      setSubmitStatus('idle');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsSubmitting(true);
     setSubmitMessage('');
+    setSubmitStatus('idle');
 
     try {
       // Save form data to Firestore
@@ -83,10 +90,12 @@ const Contact = () => {
 
       // TODO: Implement email sending functionality here
 
+      setSubmitStatus('success');
       setSubmitMessage('Your message has been sent successfully!');
       setFormData({ name: '', email: '', message: '' });
     } catch (error) {
       console.error('Error submitting form: ', error);
+      setSubmitStatus('error');
       setSubmitMessage('There was an error sending your message. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -166,9 +175,41 @@ const Contact = () => {
                       {isSubmitting ? 'Sending...' : 'Send Message'}
                     </Button>
                   </div>
-                  {submitMessage && (
-                    <p className="text-center text-green-500">{submitMessage}</p>
-                  )}
+                  <AnimatePresence mode="wait">
+                    {submitMessage && (
+                      submitStatus === 'success' ? (
+                        <motion.div
+                          key="contact-success"
+                          initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                          className="flex items-center justify-center gap-2.5 p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-sm font-medium"
+                        >
+                          <motion.span
+                            initial={{ scale: 0, rotate: -20 }}
+                            animate={{ scale: 1, rotate: 0 }}
+                            transition={{ delay: 0.08, type: "spring", stiffness: 400, damping: 22 }}
+                            className="inline-flex items-center"
+                          >
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          </motion.span>
+                          <span>{submitMessage}</span>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="contact-error"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.25 }}
+                          className="p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm font-medium text-center"
+                        >
+                          {submitMessage}
+                        </motion.div>
+                      )
+                    )}
+                  </AnimatePresence>
                 </form>
               </CardContent>
             </Card>
