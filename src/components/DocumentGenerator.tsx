@@ -10,6 +10,7 @@ import "./document-generator.css";
 
 type DocumentKind = "quotation" | "invoice";
 type Currency = "NAD" | "ZAR" | "USD";
+type DiscountType = "amount" | "percent";
 type LineItem = { id: string; description: string; quantity: number; unitPrice: number };
 type CompanySettings = {
   name: string;
@@ -37,6 +38,8 @@ type DocumentDetails = {
   clientAddress: string;
   reference: string;
   items: LineItem[];
+  discountType?: DiscountType;
+  discountAmount?: number;
   discountPercent: number;
   taxPercent: number;
   paidAmount: number;
@@ -90,6 +93,8 @@ const createDocument = (kind: DocumentKind = "quotation"): DocumentDetails => ({
   clientAddress: "",
   reference: "",
   items: [{ id: crypto.randomUUID(), description: "", quantity: 1, unitPrice: 0 }],
+  discountType: "amount",
+  discountAmount: 0,
   discountPercent: 0,
   taxPercent: 0,
   paidAmount: 0,
@@ -183,10 +188,15 @@ const DocumentGenerator = () => {
     void loadSavedDocuments();
   }, [loadSavedDocuments]);
 
+  const activeDiscountType: DiscountType = document.discountType ?? (document.discountPercent > 0 ? "percent" : "amount");
+
   const totals = (() => {
     const subtotal = document.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-    const discount = subtotal * document.discountPercent / 100;
-    const taxableAmount = subtotal - discount;
+    const rawDiscount = activeDiscountType === "amount"
+      ? Math.max(0, document.discountAmount ?? 0)
+      : subtotal * document.discountPercent / 100;
+    const discount = Math.min(subtotal, rawDiscount);
+    const taxableAmount = Math.max(0, subtotal - discount);
     const tax = taxableAmount * document.taxPercent / 100;
     const total = taxableAmount + tax;
     return { subtotal, discount, tax, total, balance: Math.max(total - document.paidAmount, 0) };
@@ -329,7 +339,14 @@ const DocumentGenerator = () => {
   };
 
   const openSavedDocument = (savedDocument: SavedBusinessDocument) => {
-    setDocument(savedDocument.document);
+    const savedDoc = savedDocument.document;
+    const resolvedDiscountType: DiscountType = savedDoc.discountType ?? (savedDoc.discountPercent > 0 ? "percent" : "amount");
+    setDocument({
+      ...savedDoc,
+      discountType: resolvedDiscountType,
+      discountAmount: savedDoc.discountAmount ?? 0,
+      discountPercent: savedDoc.discountPercent ?? 0,
+    });
     setCompany(savedDocument.company);
     setSavedDocumentId(savedDocument.id);
     setFileMessage("");
@@ -475,8 +492,50 @@ const DocumentGenerator = () => {
                 </div>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Discount (%)"><Input type="number" min="0" max="100" step="0.01" value={document.discountPercent} onChange={(event) => updateDocument("discountPercent", Math.min(100, Math.max(0, numberValue(event.target.value))))} /></Field>
+            <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="document-discount" className="text-xs font-medium text-muted-foreground">
+                    Discount ({activeDiscountType === "amount" ? document.currency : "%"})
+                  </label>
+                  <div className="inline-flex rounded-md border border-input bg-muted/40 p-0.5 text-[11px] font-medium" role="group" aria-label="Discount type">
+                    <button
+                      type="button"
+                      onClick={() => updateDocument("discountType", "amount")}
+                      className={`rounded px-1.5 py-0.5 leading-none transition-colors ${activeDiscountType === "amount" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {document.currency}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateDocument("discountType", "percent")}
+                      className={`rounded px-1.5 py-0.5 leading-none transition-colors ${activeDiscountType === "percent" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+                    >
+                      %
+                    </button>
+                  </div>
+                </div>
+                {activeDiscountType === "amount" ? (
+                  <Input
+                    id="document-discount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={document.discountAmount ?? 0}
+                    onChange={(event) => updateDocument("discountAmount", Math.max(0, numberValue(event.target.value)))}
+                  />
+                ) : (
+                  <Input
+                    id="document-discount"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={document.discountPercent}
+                    onChange={(event) => updateDocument("discountPercent", Math.min(100, Math.max(0, numberValue(event.target.value))))}
+                  />
+                )}
+              </div>
               <Field label="Tax / VAT (%)"><Input type="number" min="0" step="0.01" value={document.taxPercent} onChange={(event) => updateDocument("taxPercent", Math.max(0, numberValue(event.target.value)))} /></Field>
               {!isQuotation && <Field label="Amount paid"><Input type="number" min="0" step="0.01" value={document.paidAmount} onChange={(event) => updateDocument("paidAmount", Math.max(0, numberValue(event.target.value)))} /></Field>}
             </div>
@@ -534,7 +593,12 @@ const DocumentGenerator = () => {
 
             <section className="pwd-totals">
               <div className="pwd-total-row"><span>Subtotal</span><strong>{formatMoney(totals.subtotal, document.currency)}</strong></div>
-              {document.discountPercent !== 0 && <div className="pwd-total-row"><span>Discount ({document.discountPercent}%)</span><strong>− {formatMoney(totals.discount, document.currency)}</strong></div>}
+              {(activeDiscountType === "amount" ? (document.discountAmount ?? 0) !== 0 : document.discountPercent !== 0) && (
+                <div className="pwd-total-row">
+                  <span>{activeDiscountType === "amount" ? "Discount" : `Discount (${document.discountPercent}%)`}</span>
+                  <strong>− {formatMoney(totals.discount, document.currency)}</strong>
+                </div>
+              )}
               {document.taxPercent !== 0 && <div className="pwd-total-row"><span>Tax / VAT ({document.taxPercent}%)</span><strong>{formatMoney(totals.tax, document.currency)}</strong></div>}
               <div className="pwd-grand-total"><span>{isQuotation ? "TOTAL QUOTED" : "TOTAL DUE"}</span><strong>{formatMoney(isQuotation ? totals.total : totals.balance, document.currency)}</strong></div>
               {!isQuotation && <div className="pwd-total-row pwd-paid-row"><span>Invoice total · Paid</span><strong>{formatMoney(totals.total, document.currency)} · {formatMoney(document.paidAmount, document.currency)}</strong></div>}
